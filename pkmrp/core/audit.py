@@ -115,6 +115,10 @@ def run_audit(snap, state, open_pos, today, now, shelf=frozenset(), descriptions
     state = state or {}
     descriptions = descriptions or {}
     prev = state.get("buys") or {}
+    # switching between paced and buy-everything resizes every buy at once:
+    # that isn't the plan swinging, so nothing is "changed" on that first run
+    mode = snap.get("buy_mode", "paced")
+    same_mode = state.get("mode", "paced") == mode
     buys = snap.get("buys") or []
     po_lines = recent_po_lines(open_pos, today)
     findings = []
@@ -182,7 +186,9 @@ def run_audit(snap, state, open_pos, today, now, shelf=frozenset(), descriptions
 
         # jumped: new, grew sharply, or need moved much earlier since last run
         flag = None
-        if p is None:
+        if not same_mode:
+            pass
+        elif p is None:
             if prev:  # the first run after a restart has nothing to compare
                 flag = {"kind": "new", "text": "New on the list since the last plan"}
         else:
@@ -267,7 +273,7 @@ def run_audit(snap, state, open_pos, today, now, shelf=frozenset(), descriptions
     # flips: buys that were here and are gone with no PO placed since
     flips = [f for f in state.get("flips", []) if (today - _d(f["gone"])).days <= KEEP_FLIPS_DAYS]
     for part, p in prev.items():
-        if part in cur:
+        if part in cur or not same_mode:
             continue
         first = _t(p["first_seen"])
         if (now - first).total_seconds() > FLIP_HOURS * 3600:
@@ -317,5 +323,5 @@ def run_audit(snap, state, open_pos, today, now, shelf=frozenset(), descriptions
         "findings": findings,
         "trend": trend,
     }
-    new_state = {"buys": cur, "flips": flips, "trend": trend}
+    new_state = {"buys": cur, "flips": flips, "trend": trend, "mode": mode}
     return audit, new_state

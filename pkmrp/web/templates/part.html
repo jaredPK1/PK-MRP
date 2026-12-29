@@ -48,7 +48,7 @@
     <div class="lbl">PK-MRP says</div>
     {% if on_list %}
       <div class="num">{{ on_list.qty|qty }}</div>
-      <div class="sub">to buy now, by {{ on_list.place_by|nice_date }} — it's on <a href="{{ script_root }}/buys">this week's list</a>{% if (on_list.sizing or {}).add_to_po %}; add to PO {{ on_list.sizing.add_to_po.po }}{% endif %}</div>
+      <div class="sub">to buy now, by {{ on_list.place_by|nice_date }} — it's on <a href="{{ script_root }}/buys">the buy list</a>{% if (on_list.sizing or {}).add_to_po %}; add to PO {{ on_list.sizing.add_to_po.po }}{% endif %}</div>
     {% elif view.pk_buy_qty %}
       <div class="num">{{ view.pk_buy_qty|qty }}</div>
       <div class="sub">to buy over the window, first by {{ view.pk_buys[0][0]|nice_date }}</div>

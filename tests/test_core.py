@@ -199,7 +199,12 @@ def test_backlog_worklists_unscheduled_no_date_and_unplannable():
             "customer": ["X"] * 4,
         }
     )
-    demands, work = backlog_demand(so, S, has_bom=set(), on_hand={}, part_types={"CF": "A"})
+    paced = PlanSettings(buy_everything=False)
+    kw = {"has_bom": set(), "on_hand": {}, "part_types": {"CF": "A"}}
+    # buying everything: every line is planned, dated or not
+    demands, work = backlog_demand(so, S, **kw)
+    assert len(demands) == 4 and not work["unscheduled"] and not work["no_date"]
+    demands, work = backlog_demand(so, paced, **kw)
     assert [d.part for d in demands] == ["L", "CF"]
     assert len(work["unscheduled"]) == 1 and len(work["no_date"]) == 1
     assert [w["part"] for w in work["unplannable"]] == ["CF"]

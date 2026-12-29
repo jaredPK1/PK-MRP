@@ -6,7 +6,13 @@ plan, so nothing disappears silently:
     2032-34 placeholder dates);
   * no_date     -- no usable due date at all;
   * unplannable -- a make part with no BOM and nothing on hand.
+
+Buying everything now (settings.buy_everything) plans the unscheduled and
+no-date lines too, on their placeholder date: the whole backlog is bought,
+slotted or not.
 """
+
+from datetime import date
 
 from .calendar import as_date
 from .netting import Demand, Peg
@@ -31,10 +37,12 @@ def backlog_demand(so_lines, settings, has_bom, on_hand, part_types):
             "customer": r.customer,
             "value": round(price * qty, 2),
         }
-        if due is None:
+        if settings.buy_everything:
+            due = due or date(settings.unscheduled_from_year, 12, 31)
+        elif due is None:
             work["no_date"].append(line)
             continue
-        if due.year >= settings.unscheduled_from_year:
+        elif due.year >= settings.unscheduled_from_year:
             work["unscheduled"].append(line)
             continue
         if (

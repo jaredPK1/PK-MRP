@@ -146,6 +146,13 @@ class PlanSettings:
         "WESTERN PRECISION",
     )
 
+    # Buy everything now (Jared, 2026-12-29): every list shows each part's full
+    # shortage for the whole backlog plus the safety stock PK-MRP holds,
+    # whatever its order-by date, instead of the next five working days sized
+    # to a stretch of weeks. Order-by dates still rank the list. False goes
+    # back to paced buying.
+    buy_everything: bool = True
+
     # Respect MAX's order modifiers on planned orders.
     use_min_mult_qty: bool = True
 

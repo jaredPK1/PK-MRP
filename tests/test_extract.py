@@ -75,3 +75,11 @@ def test_po_history_passes_the_since_date():
     erp = FakeErp(pd.DataFrame({"po": [], "created": []}))
     extract.po_history(erp, dt.date(2024, 10, 28))
     assert erp.calls[0][1] == [dt.date(2024, 10, 28)]
+
+
+def test_open_pos_read_outside_processing_orders_too():
+    from pkmrp.db.erp import check_read_only
+    from pkmrp.db.extract import OPEN_PO_SQL
+
+    check_read_only(OPEN_PO_SQL)
+    assert "TYPE_10 = 'SO' AND ORDNUM_10 LIKE '7%'" in OPEN_PO_SQL

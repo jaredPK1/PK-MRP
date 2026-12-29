@@ -5,11 +5,11 @@
 <section class="page-intro">
   <p class="small"><a href="{{ script_root }}/vendors">← All vendors</a></p>
   <h1 class="h1-small">One order for {{ vendor|title }}</h1>
-  <p class="lede"><b>Everything PK needs to buy from {{ vendor|title }}</b> — what's due now, and what comes due in the next {{ weeks }} week{{ 's' if weeks != 1 }}, so it can go on the same PO. Untick what shouldn't go; the totals, copy and CSV follow your ticks. Nothing here is placed in MAX — key the PO as usual.</p>
+  <p class="lede"><b>Everything PK needs to buy from {{ vendor|title }}</b>{% if weeks == 'all' %} for the whole backlog, plus safety stock.{% else %} — what's due now, and what comes due in the next {{ weeks }} week{{ 's' if weeks != 1 }}, so it can go on the same PO.{% endif %} Untick what shouldn't go; the totals, copy and CSV follow your ticks. Nothing here is placed in MAX — key the PO as usual.</p>
   <p class="filters">
     <span class="small">Include what's due within</span>
-    {% for w in (1, 2, 4, 8, 12) %}<a class="btn{% if w == weeks %} primary{% endif %}" href="{{ script_root }}/vendor?v={{ vendor|urlencode }}&weeks={{ w }}{% if focus %}&part={{ focus|urlencode }}{% endif %}">{{ w }} wk</a>{% endfor %}
-    {% if later > 0 %}<span class="muted small">{{ later }} more part{{ 's' if later != 1 }} come due later (up to 12 weeks).</span>{% endif %}
+    {% for w in (1, 2, 4, 8, 12) + (('all',) if snap.buy_mode == 'everything' else ()) %}<a class="btn{% if w == weeks %} primary{% endif %}" href="{{ script_root }}/vendor?v={{ vendor|urlencode }}&weeks={{ w }}{% if focus %}&part={{ focus|urlencode }}{% endif %}">{{ 'Everything' if w == 'all' else w ~ ' wk' }}</a>{% endfor %}
+    {% if later > 0 %}<span class="muted small">{{ later }} more part{{ 's' if later != 1 }} come due later{{ '' if snap.buy_mode == 'everything' else ' (up to 12 weeks)' }}.</span>{% endif %}
   </p>
   {% if pos %}<p class="lede small-gap small"><b>Already open with {{ vendor|title }}:</b>
     {% for po in pos[:6] %}<span class="chip quiet" title="{{ po.lines }} line{{ 's' if po.lines != 1 }}, created {{ po.created|nice_date }}">PO {{ po.po }} · {{ po.created|nice_date }}</span> {% endfor %}
@@ -17,7 +17,7 @@
 </section>
 
 {% if not lines %}
-<p class="lede">Nothing from {{ vendor|title }} comes due in the next {{ weeks }} week{{ 's' if weeks != 1 }}. Try a longer window.</p>
+<p class="lede">Nothing from {{ vendor|title }} {% if weeks == 'all' %}needs buying.{% else %}comes due in the next {{ weeks }} week{{ 's' if weeks != 1 }}. Try a longer window.{% endif %}</p>
 {% else %}
 {% set rush = lines|selectattr('speed', 'equalto', 'rush')|list %}
 {% if rush and rush|length < lines|length %}
@@ -33,7 +33,7 @@
   {% for ln in lines %}
     <tr class="{% if ln.part == focus %}focus{% endif %}" data-part="{{ ln.part }}" data-vpart="{{ ln.vendor_part }}" data-qty="{{ ln.qty }}" data-unit="{{ ln.unit_cost }}" data-spend="{{ ln.spend }}" data-need="{{ ln.need_by }}" data-desc="{{ ln.description }}" data-speed="{{ ln.speed }}">
       <td><input type="checkbox" class="pick" checked aria-label="Include {{ ln.part }}"></td>
-      <td>{% if ln.speed == 'rush' %}<span class="chip late" title="Order-by was {{ ln.place_by|nice_date }}: the usual {{ ln.lead_days }}-day lead now arrives {{ ln.behind }} days after the need-by. Needs the vendor's expedited option.">rush · {{ ln.behind }}d behind</span>{% elif ln.speed == 'now' %}<span class="chip today" title="Placed this week, the usual {{ ln.lead_days }}-day lead still makes the need-by. Check the quote's arrival date against it.">order now · usual lead</span>{% else %}<span class="chip soon" title="Not due to order yet; rides along to save a PO and a freight charge. Never worth a rush rate.">can wait</span>{% endif %}{% if not ln.sales_orders %}<div class="muted small">no orders waiting</div>{% endif %}</td>
+      <td>{% if ln.speed == 'rush' %}<span class="chip late" title="Order-by was {{ ln.place_by|nice_date }}: the usual {{ ln.lead_days }}-day lead now arrives {{ ln.behind }} days after the need-by. Needs the vendor's expedited option.">rush · {{ ln.behind }}d behind</span>{% elif ln.speed == 'now' %}<span class="chip today" title="Placed this week, the usual {{ ln.lead_days }}-day lead still makes the need-by. Check the quote's arrival date against it.">order now · usual lead</span>{% else %}<span class="chip soon" title="{% if snap.buy_mode == 'everything' %}Ordered now with everything else; the usual lead arrives well before it's needed. Never worth a rush rate.">no rush{% else %}Not due to order yet; rides along to save a PO and a freight charge. Never worth a rush rate.">can wait{% endif %}</span>{% endif %}{% if not ln.sales_orders %}<div class="muted small">no orders waiting</div>{% endif %}</td>
       <td class="mono">{{ ln.part }} {{ part_note(ln.part) }}</td>
       <td class="mono">{{ ln.vendor_part or '—' }}</td>
       <td class="dcol">{{ ln.description|lower|capitalize }}{% if ln.release %}<div class="muted small" title="This part is on a 12-month blanket plan (Committed). The qty here is what booked orders need; the blanket release covers the same need, so it isn't added on top.">on a blanket plan — next release {{ ln.release.qty|qty }} by {{ ln.release.order_by|nice_date }}</div>{% endif %}</td>

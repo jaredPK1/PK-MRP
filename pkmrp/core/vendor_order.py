@@ -47,9 +47,10 @@ def vendor_plan(
     sized  {part: (qty, n)} the buy list's quantity, covering the part's first
            n planned buys (by need date): those rows become one row
     held   {part: safety-stock qty} top-ups moved onto the next booked buy
+    `horizon_workdays` None takes every planned buy (buying everything now).
     """
     sized, held = sized or {}, held or {}
-    horizon = plus_workdays(today, horizon_workdays)
+    horizon = date.max if horizon_workdays is None else plus_workdays(today, horizon_workdays)
     by_part = defaultdict(list)
     for o in planned:
         if o.kind == "buy" and o.place_by <= horizon and vendor_name.get(o.part):
@@ -73,9 +74,15 @@ def vendor_plan(
             by_need = sorted(range(len(rows)), key=lambda i: (rows[i][1], rows[i][0]))
             take = set(by_need[: max(n, 1)])
             first = [rows[i] for i in sorted(take)]
+            # everything on one line: booked needs set its dates, not the top-up
+            dated = first
+            if horizon_workdays is None:
+                dated = [
+                    rows[i] for i in sorted(take) if orders[i].reason != "safety_stock"
+                ] or first
             merged = [
-                min(r[0] for r in first),
-                min(r[1] for r in first),
+                min(r[0] for r in dated),
+                min(r[1] for r in dated),
                 qty,
                 sorted({s for r in first for s in r[3]}),
             ]

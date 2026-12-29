@@ -3,8 +3,9 @@
 {% from "_buy_status.html" import owner_pick, done_controls, done_note with context %}
 {% block title %}All buys · PK-MRP{% endblock %}
 {% block content %}
+{% set all_mode = snap.buy_mode == 'everything' %}
 <section class="sec-head wide">
-  <h1 class="h1-small">Everything to place this week <span class="muted">· {{ rows|length }}</span>{% set ssn = rows|selectattr('ss_only')|list|length %}{% if ssn %} <a class="muted small" href="{{ script_root }}/buys?q=safety+stock" title="Ranked after every buy that protects an order">{{ ssn }} of them safety stock</a>{% endif %}</h1>
+  <h1 class="h1-small">{{ 'Everything to buy for the backlog' if all_mode else 'Everything to place this week' }} <span class="muted">· {{ rows|length }}</span>{% set ssn = rows|selectattr('ss_only')|list|length %}{% if ssn %} <a class="muted small" href="{{ script_root }}/buys?q=safety+stock" title="Ranked after every buy that protects an order">{{ ssn }} of them safety stock</a>{% endif %}</h1>
   <form method="get" class="filter">
     <label>On it
       <select name="who" onchange="this.form.submit()">
@@ -15,6 +16,7 @@
     </label>
   </form>
 </section>
+{% if all_mode %}<p class="muted small">Buying everything now: each quantity is the part's full shortage for every booked order, unscheduled (2030+) ones included, plus safety stock. Late and due-this-week parts first. The CSV also has the parts with no vendor and the shelf carts. <a class="btn" href="{{ script_root }}/buys.csv">Download CSV</a></p>{% endif %}
 {% if on_hold %}<p class="muted small">On hold, not shown: {% for b in on_hold %}<span class="mono">{{ b.part }}</span>{{ ', ' if not loop.last }}{% endfor %} — see <a href="{{ script_root }}/#hold-h">On hold</a> on Today.</p>{% endif %}
 {% if snap.needs_source %}<p class="muted small">Not here: {{ snap.needs_source|length }} parts with no vendor yet — they're under <a href="{{ script_root }}/#src-h">Needs a source</a> on Today. Shelf parts are in the Shelf order.</p>{% endif %}
 <div class="table-tools"><input type="search" class="table-filter" placeholder="Filter: part number or description words — e.g. 2300 lens" aria-label="Filter the table"><span class="muted small filter-count"></span></div>
@@ -27,7 +29,7 @@
       <td class="r muted">{{ b.rank }}</td>
       <td class="mono">{{ b.part }} {{ part_note(b.part) }}</td>
       <td class="dcol">{{ b.description|lower|capitalize }}</td>
-      <td class="r">{{ b.qty|qty }}{% if b.sizing and b.sizing.policy in ('economic', 'committed') and b.qty > b.min_qty %}<br><span class="muted small" title="{{ b.sizing.why }}">thru {{ b.sizing.covers_until|nice_date(False) }}</span>{% endif %}{% if b.sizing and b.sizing.add_to_po %}<br><span class="chip soon" title="PO {{ b.sizing.add_to_po.po }} for {{ b.sizing.add_to_po.qty|qty }} went in {{ b.sizing.add_to_po.created|nice_date(False) }} — add to it rather than a second PO">add to {{ b.sizing.add_to_po.po }}</span>{% endif %}{% if b.changed and b.changed.kind != 'new' %}<br><span class="chip late" title="{{ b.changed.text }}">changed</span>{% endif %}{% if b.ss_qty %}<br>{% if b.ss_only and b.critical %}{% elif b.ss_only %}<span class="chip quiet" title="Nothing booked needs ordering this week: this restores the safety stock in MAX ({{ (b.ss_judge or {}).use|default(b.safety_stock)|qty }})">safety stock</span>{% elif b.ss_qty %}<span class="chip quiet" title="{{ b.ss_qty|qty }} of it restores the safety stock in MAX">+{{ b.ss_qty|qty }} safety stock</span>{% endif %}{% endif %}{% if b.packs %}<br><span class="muted small">{{ b.packs }} {{ b.pack_uom or 'pack' }} of {{ b.pack_qty|qty }}</span>{% endif %}</td>
+      <td class="r">{{ b.qty|qty }}{% if b.sizing and b.sizing.policy in ('economic', 'committed') and b.qty > b.min_qty %}<br><span class="muted small" title="{{ b.sizing.why }}">thru {{ b.sizing.covers_until|nice_date(False) }}</span>{% endif %}{% if b.sizing and b.sizing.add_to_po %}<br><span class="chip soon" title="PO {{ b.sizing.add_to_po.po }} for {{ b.sizing.add_to_po.qty|qty }} went in {{ b.sizing.add_to_po.created|nice_date(False) }} — add to it rather than a second PO">add to {{ b.sizing.add_to_po.po }}</span>{% endif %}{% if b.changed and b.changed.kind != 'new' %}<br><span class="chip late" title="{{ b.changed.text }}">changed</span>{% endif %}{% if b.ss_qty %}<br>{% if b.ss_only and b.critical %}{% elif b.ss_only %}<span class="chip quiet" title="No booked order is short of it: this restores the safety stock in MAX ({{ (b.ss_judge or {}).use|default(b.safety_stock)|qty }})">safety stock</span>{% elif b.ss_qty %}<span class="chip quiet" title="{{ b.ss_qty|qty }} of it restores the safety stock in MAX">+{{ b.ss_qty|qty }} safety stock</span>{% endif %}{% endif %}{% if b.packs %}<br><span class="muted small">{{ b.packs }} {{ b.pack_uom or 'pack' }} of {{ b.pack_qty|qty }}</span>{% endif %}</td>
       <td class="r">{{ b.spend|money if b.spend else '' }}</td>
       <td><span class="chip {{ b.tone }}">{{ b.when }}</span></td>
       <td class="r">{{ b.lead_days|round|int }}d</td>
@@ -39,7 +41,7 @@
     </tr>
     <tr class="cp-row"><td colspan="12" id="why-row-{{ loop.index }}" class="cp-cell why-cell"></td></tr>
   {% else %}
-    <tr><td colspan="12" class="muted">Nothing here this week.</td></tr>
+    <tr><td colspan="12" class="muted">Nothing here{{ '' if all_mode else ' this week' }}.</td></tr>
   {% endfor %}
   </tbody>
 </table>

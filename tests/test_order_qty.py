@@ -169,7 +169,7 @@ def test_size_all_rewrites_qty_and_keeps_minimum():
         {info.part: info},
         open_pos,
         set(),
-        PlanSettings(),
+        PlanSettings(buy_everything=False),
         TODAY,
     )
     assert b["min_qty"] == 10 and b["qty"] > 10 and b["spend"] == b["qty"] * 36
@@ -248,5 +248,6 @@ def test_size_all_uses_a_current_quote_and_drops_held_qty():
     buys = [{"part": "A", "qty": 1.0, "spend": 110.0, "unit_cost": 110.0,
              "vendor": "DUYCK MACHINE INC", "ss_only": True, "critical": False}]
     empty = pd.DataFrame(columns=["part", "po", "created", "qty_due", "buyer"])
-    size_all(buys, planned, {}, parts, empty, set(), PlanSettings(), TODAY, quotes=q)
+    paced = PlanSettings(buy_everything=False)
+    size_all(buys, planned, {}, parts, empty, set(), paced, TODAY, quotes=q)
     assert buys[0]["sizing"]["policy"] == "hold" and buys[0]["qty"] == 0

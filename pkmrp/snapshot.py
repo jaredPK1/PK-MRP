@@ -80,6 +80,7 @@ def so_rollups(so_df):
 def build(run, so_df):
     res, today = run["result"], run["today"]
     so_values, so_customers = so_rollups(so_df)
+    everything = run["settings"].buy_everything
     buys = buy_list(
         res.planned,
         run["parts"],
@@ -91,6 +92,7 @@ def build(run, so_df):
         exclude=frozenset(run.get("shelf") or ()),
         critical=frozenset(run.get("critical") or ()),
         demands=res.demands,
+        horizon_workdays=None if everything else 5,
     )
     by_kind = Counter(e.kind for e in res.exceptions)
     so_meta = so_lines_meta(run["so_lines"], run["settings"])
@@ -167,6 +169,11 @@ def build(run, so_df):
         safety_floor={p: j["use"] for p, j in res.safety.items() if j["use"] > 0},
     )  # rows written by the caller, like safety stock
     unscheduled = run["worklists"]["unscheduled"]
+    # due inside five working days, so the counts and trends keep their meaning
+    # when the list holds the whole backlog
+    now = [b for b in buys if b["due_now"]]
+    now_sos = {so for b in now for so in b["now_orders"]}
+    shelf_spend = sum(c["spend"] for c in run.get("shelf_orders") or [])
     segments = run.get("segments") or []
     seg_counts = Counter(r["segment"] for r in segments)
     params = purlt_proposals(run["parts"], run["lead_times"], segments)
@@ -177,19 +184,22 @@ def build(run, so_df):
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "today": today.isoformat(),
         "mode": "shadow",
+        "buy_mode": "everything" if everything else "paced",
         "counts": run["counts"],
         "timings": run["timings"],
         "exceptions": dict(by_kind),
         "headline": {
             # order-driven buys; safety-stock-only ones are counted apart
-            "buy_now": sum(1 for b in buys if not b.get("ss_only") or b.get("critical")),
+            "buy_now": sum(1 for b in now if not b.get("ss_only") or b.get("critical")),
             "ss_buys": sum(1 for b in buys if b.get("ss_only") and not b.get("critical")),
             "late": sum(1 for b in buys if b["days_late"] > 0),
-            "orders_waiting": len({so for b in buys for so in b["sales_orders"]}),
-            "order_value_waiting": round(
-                sum(so_values.get(so, 0) for so in {so for b in buys for so in b["sales_orders"]}),
-                2,
-            ),
+            "orders_waiting": len(now_sos),
+            "order_value_waiting": round(sum(so_values.get(so, 0) for so in now_sos), 2),
+            # the whole list: ranked buys, no-vendor parts and shelf carts
+            "all_parts": len(buys) + len(needs_source)
+            + sum(c["lines"] for c in run.get("shelf_orders") or []),
+            "all_spend": round(sum(b["spend"] for b in buys + needs_source) + shelf_spend, 2),
+            "all_no_cost": sum(1 for b in buys + needs_source if not b["unit_cost"]),
             "expedites": by_kind.get("expedite_open_po", 0),
             "push_outs": by_kind.get("push_out_open_po", 0),
             "cancel_candidates": by_kind.get("cancel_candidate", 0),
@@ -219,7 +229,7 @@ def build(run, so_df):
         },
         "analytics": {
             "vendor_delivery": run.get("vendor_delivery") or {},
-            "breakdown": breakdown([{k: _iso(v) for k, v in b.items()} for b in buys], so_values),
+            "breakdown": breakdown([{k: _iso(v) for k, v in b.items()} for b in now], so_values),
         },
         "vendor_plan": _iso_deep(
             vendor_plan(
@@ -232,6 +242,7 @@ def build(run, so_df):
                 today,
                 sized={b["part"]: (b["qty"], b["sizing"].get("included") or 0) for b in buys},
                 held={b["part"]: b["sizing"]["hold"]["ss_qty"] for b in held},
+                horizon_workdays=None if everything else 60,
             )
         ),
         "vendor_pos": _iso_deep(

@@ -231,8 +231,17 @@ def build_plan(
         critical,
     )
     timings["netting"] = round(time.time() - t, 2)
+    if settings.buy_everything:
+        # a PO that lands before its order needs it is the point: no push-out advice
+        result.exceptions = [e for e in result.exceptions if e.kind != "push_out_open_po"]
     shelf_orders = shelf_mod.shelf_orders(
-        result.planned, shelf, parts, vendor_part_all, speed, today, plus_workdays(today, 5)
+        result.planned,
+        shelf,
+        parts,
+        vendor_part_all,
+        speed,
+        today,
+        date.max if settings.buy_everything else plus_workdays(today, 5),
     )
 
     # Committed supply: a 12-month plan for each committed part.

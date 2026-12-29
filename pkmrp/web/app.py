@@ -240,6 +240,14 @@ def create_app():
                 for v, lines in (snap.get("vendor_plan") or {}).items()
             },
         }
+        if snap.get("buy_mode") == "everything":  # the full-list totals, less held parts
+            rows = out["buys"] + out["needs_source"]
+            out["headline"] = {
+                **snap["headline"],
+                "all_parts": len(rows) + sum(c["lines"] for c in carts),
+                "all_spend": round(sum(r.get("spend") or 0 for r in rows + carts), 2),
+                "all_no_cost": sum(1 for r in rows if not r.get("unit_cost")),
+            }
         on_hold = [
             {**b, "hold": hold[b["part"]]}
             for b in snap["buys"] + snap.get("needs_source", [])
@@ -362,6 +370,37 @@ def create_app():
             vendor_n=vendor_n(snap),
             on_hold=on_hold,
         )
+
+    @app.get("/buys.csv")
+    def buys_csv():
+        """Everything to buy, one row a part: the ranked list, parts with no
+        vendor yet, and the shelf carts."""
+        import csv
+        import io
+
+        snap, _ = without_held(snapshot.load_latest() or abort(404))
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["list", "rank", "part", "description", "vendor", "qty", "for_booked_orders",
+                    "for_safety_stock", "unit_cost", "spend", "order_by", "need_by", "days_late",
+                    "lead_working_days", "orders", "sales_orders", "buyer"])
+        for name, rows in (("ranked", snap["buys"]), ("no vendor", snap.get("needs_source") or [])):
+            for b in rows:
+                ss = min(b.get("ss_qty") or 0, b["qty"])
+                w.writerow([name, b["rank"] if name == "ranked" else "", b["part"],
+                            b["description"], b["vendor"], b["qty"], round(b["qty"] - ss, 3), ss,
+                            b["unit_cost"] or "", b["spend"] or "", b["place_by"], b["need_by"],
+                            b["days_late"], b["lead_days"], b["orders"],
+                            " ".join(b["sales_orders"]), b["buyer"]])
+        for cart in snap.get("shelf_orders") or []:
+            for it in cart["items"]:
+                w.writerow(["shelf", "", it["part"], it["description"], cart["vendor"], it["qty"],
+                            "", "", round(it["spend"] / it["qty"], 4) if it["spend"] else "",
+                            it["spend"] or "", "", it["need_by"], "", "", "", "", ""])
+        return buf.getvalue(), 200, {
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": f'attachment; filename="pk-mrp-buys-{snap["today"]}.csv"',
+        }
 
     @app.get("/overbuys")
     def overbuys_page():
@@ -898,7 +937,8 @@ def create_app():
         from ..core.calendar import plus_workdays
         from ..core.vendor_order import window
 
-        four = plus_workdays(today, 20)
+        # everything still to buy when buying everything now, else 4 weeks
+        four = date.max if snap.get("buy_mode") == "everything" else plus_workdays(today, 20)
         out = []
         for v, lines in (snap.get("vendor_plan") or {}).items():
             rows = window(lines, today, four, soon)
@@ -1094,16 +1134,22 @@ def create_app():
         plan = snap.get("vendor_plan") or {}
         if name not in plan:
             abort(404)
-        weeks = request.args.get("weeks", "4")
-        weeks = int(weeks) if weeks in ("1", "2", "4", "8", "12") else 4
+        everything = snap.get("buy_mode") == "everything"
+        default = "all" if everything else "4"
+        weeks = request.args.get("weeks", default)
+        if weeks not in ("1", "2", "4", "8", "12") + (("all",) if everything else ()):
+            weeks = default
+        weeks = weeks if weeks == "all" else int(weeks)
         today = date.fromisoformat(snap["today"])
         soon = plus_workdays(today, 5)
-        lines = window(plan[name], today, plus_workdays(today, weeks * 5), soon)
+        until = date.max if weeks == "all" else plus_workdays(today, weeks * 5)
+        lines = window(plan[name], today, until, soon)
         plans = {cp["part"]: cp for cp in snap.get("committed_plans", [])}
         for ln in lines:
             cp = plans.get(ln["part"])
             ln["release"] = cp["releases"][0] if cp and cp.get("releases") else None
-        later = len(window(plan[name], today, plus_workdays(today, 60), soon)) - len(lines)
+        furthest = date.max if everything else plus_workdays(today, 60)
+        later = len(window(plan[name], today, furthest, soon)) - len(lines)
         return render_template(
             "vendor.html",
             snap=snap,

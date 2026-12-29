@@ -89,6 +89,11 @@ FROM Part_Stock
 GROUP BY PRTNUM_06
 """
 
+# MAX writes the order for a bought part with a small BOM (type O: cables, lamp
+# adapters) as an outside-processing order, TYPE_10 'SO' with a PO-style 70-number.
+# It's supply like any PO: read as POs only, 53-0133-00G sat at the top of the
+# buy list with 90 already on 70111682. Ones over 60 days past due are leftovers
+# (2 of 250 never received) and aren't counted.
 OPEN_PO_SQL = """
 SELECT RTRIM(ORDNUM_10) AS po, RTRIM(LINNUM_10) AS line, RTRIM(DELNUM_10) AS delivery,
        RTRIM(PRTNUM_10) AS part, RTRIM(ISNULL(VENID_10, '')) AS vendor_id,
@@ -96,7 +101,10 @@ SELECT RTRIM(ORDNUM_10) AS po, RTRIM(LINNUM_10) AS line, RTRIM(DELNUM_10) AS del
        CREDTE_10 AS created, ORGDUE_10 AS org_due, CURDUE_10 AS cur_due,
        ORGQTY_10 AS qty_ordered, CURQTY_10 AS qty_current, DUEQTY_10 AS qty_due
 FROM Order_Master
-WHERE TYPE_10 = 'PO' AND STATUS_10 = '3' AND DUEQTY_10 > 0
+WHERE STATUS_10 = '3' AND DUEQTY_10 > 0
+  AND (TYPE_10 = 'PO'
+       OR (TYPE_10 = 'SO' AND ORDNUM_10 LIKE '7%'
+           AND CURDUE_10 >= DATEADD(day, -60, GETDATE())))
 """
 
 OPEN_WO_SQL = """
@@ -605,7 +613,7 @@ def stock(erp):
 
 
 def open_pos(erp):
-    """Open PO delivery lines (status 3, quantity still due)."""
+    """Open PO and outside-processing lines (status 3, quantity still due)."""
     return _run(erp, "open_pos")
 
 

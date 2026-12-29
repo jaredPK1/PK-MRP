@@ -20,10 +20,17 @@ every other buy (Jared, 2026-11-02: "work the top ten" must cover them;
 while 48 order buys were late), biggest protected order first
 (`protects_*`; shown, never counted as orders waiting -- none is short yet).
 
+Buying everything now (settings.buy_everything) passes `horizon_workdays=None`:
+every planned buy is listed, whatever its date. What's due inside five
+working days still ranks first, by the orders waiting on that part of it
+(`due_now`, `now_value`), so the top of the list doesn't move; the rest of
+the backlog follows, then safety-stock top-ups.
+
 Pure: plain data in, plain dicts out, deterministic order.
 """
 
 from collections import defaultdict
+from datetime import date
 
 from .calendar import plus_workdays
 
@@ -37,16 +44,21 @@ def _so_of(ref):
 
 def sort_key(b):
     """Late order-driven buys first, then critical parts below safety stock,
-    then the other order-driven buys, then safety-stock top-ups; each by the
-    orders they unblock. Also used by the web layer to re-rank when a
+    then the other order-driven buys (due now, then later), then safety-stock
+    top-ups; each by the orders they unblock. Also used by the web layer to re-rank when a
     critical note is added between plans."""
     if not b.get("ss_only") and (b.get("days_late") or 0) > 0:
         tier = 0
     elif b.get("critical") and b.get("ss_qty"):
         tier = 1
+    elif b.get("ss_only"):
+        tier = 4
     else:
-        tier = 3 if b.get("ss_only") else 2
-    return (tier, -max(b.get("order_value") or 0, b.get("protects_top") or 0),
+        tier = 2 if b.get("due_now", True) else 3
+    value = b.get("order_value") or 0
+    if b.get("due_now", True):
+        value = b.get("now_value", value) or 0
+    return (tier, -max(value, b.get("protects_top") or 0),
             -(b.get("days_late") or 0), b.get("spend") or 0, b["part"])
 
 
@@ -63,8 +75,10 @@ def buy_list(
     critical=frozenset(),
     demands=None,
 ):
-    """[{part, ...}] for every part with a buy to place by the horizon, ranked."""
-    horizon = plus_workdays(today, horizon_workdays)
+    """[{part, ...}] for every part with a buy to place by the horizon, ranked.
+    `horizon_workdays` None lists every planned buy."""
+    soon = plus_workdays(today, 5 if horizon_workdays is None else horizon_workdays)
+    horizon = date.max if horizon_workdays is None else soon
     groups = defaultdict(list)
     for o in planned:
         if o.kind == "buy" and o.place_by <= horizon and o.part not in exclude:
@@ -75,14 +89,19 @@ def buy_list(
         info = parts.get(part)
         lt = lead_stats.get(part) or {}
         qty = sum(o.qty for o in orders)
-        place_by = min(o.place_by for o in orders)
-        need_by = min(o.need_by for o in orders)
-        orders_hit, roots, pegs = {}, set(), []
+        # a top-up is dated today: on a part with booked needs too, those set the dates
+        booked = [o for o in orders if o.reason != "safety_stock"]
+        dated = booked if booked and horizon_workdays is None else orders
+        place_by = min(o.place_by for o in dated)
+        need_by = min(o.need_by for o in dated)
+        orders_hit, roots, pegs, now_hit = {}, set(), [], set()
         for o in orders:
             for p in o.pegs:
                 so = _so_of(p.ref)
                 if so:
                     orders_hit[so] = so_values.get(so, 0.0)
+                    if o.place_by <= soon:
+                        now_hit.add(so)
                 roots.add(p.root_part)
                 pegs.append(p)
         unit_cost = float(info.unit_cost) if info else 0.0
@@ -123,6 +142,9 @@ def buy_list(
                 "customers": sorted({so_customers.get(so, "") for so in orders_hit} - {""}),
                 "for_parts": sorted(roots),
                 "sales_orders": sorted(orders_hit, key=lambda so: -orders_hit[so]),
+                "due_now": place_by <= soon,
+                "now_orders": sorted(now_hit),  # those whose own slice is due by now
+                "now_value": round(sum(orders_hit[so] for so in now_hit), 2),
                 "planned_lines": len(orders),
                 "wo_only": not orders_hit and ss_qty < qty - 1e-9,  # needed only by open WOs / kits
                 "safety_stock": float(info.safety_stock or 0.0) if info else 0.0,

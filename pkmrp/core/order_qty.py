@@ -40,6 +40,11 @@ This sizes each buy the way a buyer would if they had the time:
   * a vendor's own quote (settings / quotes.json) is trusted as written;
     Part_Vendor breaks still have to look like per-each pricing.
 
+Buying everything now (settings.buy_everything) skips all of that: the
+quantity is every booked need in the backlog plus the safety stock held,
+already rounded to MAX's min/multiple or pack by the netting. Nothing waits
+and nothing is left for a later order.
+
 Pure: plain data in, dicts out.
 """
 
@@ -106,6 +111,7 @@ def size_buy(
     quoted=False,
     ss_only=False,
     critical=False,
+    everything=False,
 ):
     """The recommendation for one part.
 
@@ -116,6 +122,7 @@ def size_buy(
     setup       the vendor is a machine shop: a lot carries a setup charge
     quoted      `breaks` are the vendor's own current quote: trust them
     ss_only     this week's minimum only restores safety stock
+    everything  min_qty is already the whole backlog's need: order it all
     """
     buys = sorted(buys, key=lambda o: (o.need_by, o.place_by))
     unit_cost = float(info.unit_cost) if info else 0.0
@@ -132,6 +139,21 @@ def size_buy(
         "rate_per_week": round(rate, 2),
         "add_to_po": add_to,
     }
+    if everything:
+        booked = [o for o in buys if o.reason != "safety_stock"]
+        return dict(
+            base,
+            qty=min_qty,
+            policy="backlog",
+            cover_weeks=None,
+            covers_until=max((o.need_by for o in booked), default=None),
+            later_qty=0.0,
+            later_place_by=None,
+            included=len(buys),
+            price_break=None,
+            ss_only=ss_only,
+            setup=setup,
+        )
     if not buys:
         got, rest = 0.0, []
         for o in buys:
@@ -273,6 +295,13 @@ def why_words(rec, unit_cost):
         if brk
         else ""
     )
+    if p == "backlog":
+        if rec.get("ss_only"):
+            return "Buying everything now: restores safety stock. No booked order is short of it."
+        return (
+            "Buying everything now: every booked order in the backlog that stock and open POs "
+            "don't cover, plus any safety stock to restore. Nothing is left for a later order."
+        )
     if p == "committed":
         if rec["qty"] <= rec["min_qty"] + 1e-9:
             return (
@@ -372,6 +401,7 @@ def size_all(
             quoted=quoted,
             ss_only=bool(b.get("ss_only")),
             critical=bool(b.get("critical")),
+            everything=settings.buy_everything,
         )
         unit_cost = b.get("unit_cost") or 0.0
         b["min_qty"] = b["qty"]
